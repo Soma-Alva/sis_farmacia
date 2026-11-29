@@ -10,3 +10,4 @@
 /storage/framework/testing/*
 /storage/framework/views/*
 .phpunit.result.cache
+*.bat
