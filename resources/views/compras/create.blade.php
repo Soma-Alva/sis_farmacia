@@ -230,9 +230,24 @@ document.addEventListener('DOMContentLoaded', function () {
         fila.querySelector('.select-producto').addEventListener('change', function () {
             const opt = this.options[this.selectedIndex];
             const precio = opt ? opt.getAttribute('data-precio') : null;
-            if (precio && parseFloat(fila.querySelector('.input-precio').value) === 0) {
-                fila.querySelector('.input-precio').value = textoNumero(parseFloat(precio)).replace(/,/g, '');
+            const inputPrecio = fila.querySelector('.input-precio');
+
+            // Si la fila ya tenía OTRO producto elegido, se está
+            // corrigiendo un error: se limpian todos los datos de esa
+            // fila (cantidad, lote, vencimiento) porque eran del
+            // producto anterior. La primera vez que se elige producto
+            // se respeta lo que el usuario ya hubiera escrito.
+            if (fila.dataset.productoPrevio) {
+                fila.querySelector('.input-cantidad').value = 1;
+                fila.querySelector('[name="numero_lote[]"]').value = '';
+                fila.querySelector('[name="fecha_vencimiento[]"]').value = '';
             }
+            fila.dataset.productoPrevio = this.value;
+
+            // El precio SIEMPRE se actualiza al costo del producto
+            // elegido (o a 0 si se vuelve a "Seleccione").
+            inputPrecio.value = precio ? textoNumero(parseFloat(precio)).replace(/,/g, '') : 0;
+
             recalcularTotal();
         });
 
@@ -246,6 +261,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (datos) {
             fila.querySelector('.select-producto').value = datos.id_producto ?? '';
+            fila.dataset.productoPrevio = datos.id_producto ?? '';
             fila.querySelector('.input-cantidad').value = datos.cantidad ?? 1;
             fila.querySelector('.input-precio').value = datos.precio ?? 0;
             fila.querySelector('[name="numero_lote[]"]').value = datos.numero_lote ?? '';
