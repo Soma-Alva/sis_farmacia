@@ -253,7 +253,7 @@
             <div class="alerta">{{ session('error') }}</div>
         @endif
 
-        <form method="POST" action="{{ route('login.post') }}">
+        <form method="POST" action="{{ route('login.post') }}" id="form-login">
             @csrf
 
             <div class="campo">
@@ -268,6 +268,18 @@
 
             <button type="submit" class="btn-ingresar">Ingresar</button>
         </form>
+
+        <script>
+            // Evita el doble envío: un segundo click en "Ingresar" mandaba
+            // el formulario otra vez con la sesión ya renovada y daba
+            // "Page Expired" (419).
+            document.getElementById('form-login').addEventListener('submit', function (e) {
+                const boton = this.querySelector('button[type="submit"]');
+                if (boton.disabled) { e.preventDefault(); return; }
+                boton.disabled = true;
+                boton.textContent = 'Ingresando…';
+            });
+        </script>
 
         <div class="pie">
             <span class="lema">Cuidamos de ti, cuidamos tu salud</span>
