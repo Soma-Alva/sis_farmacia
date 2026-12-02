@@ -58,11 +58,8 @@
 
                 <hr>
 
-                <div class="d-flex justify-content-between align-items-center mb-2">
+                <div class="mb-2">
                     <h5 class="mb-0">Detalle de Compra</h5>
-                    <button type="button" class="btn btn-sm btn-success" id="btnAgregarFila">
-                        <i class="bi bi-plus-lg"></i> Agregar producto
-                    </button>
                 </div>
 
                 <div class="table-responsive">
@@ -83,7 +80,12 @@
                         </tbody>
                         <tfoot>
                             <tr>
-                                <th colspan="5" class="text-end">Total:</th>
+                                <td colspan="2">
+                                    <button type="button" class="btn btn-sm btn-success" id="btnAgregarFila">
+                                        <i class="bi bi-plus-lg"></i> Agregar producto
+                                    </button>
+                                </td>
+                                <th colspan="3" class="text-end">Total:</th>
                                 <th id="totalCompra">C$ 0.00</th>
                                 <th></th>
                             </tr>
