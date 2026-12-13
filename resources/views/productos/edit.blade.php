@@ -111,6 +111,8 @@
                     value="{{ \App\Support\Dinero::plano($producto->precio_venta) }}" required>
             </div>
 
+        @include('productos._ganancia')
+
             <div class="mb-3">
                 <label>Stock Mínimo</label>
         

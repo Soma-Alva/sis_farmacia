@@ -110,6 +110,8 @@
                     required>
         </div>
 
+        @include('productos._ganancia')
+
         <div class="mb-3">
             <label>Stock Mínimo</label>
 
