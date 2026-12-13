@@ -559,8 +559,9 @@
                                 <button type="button" onclick="cambiarCantidad('${p.key}', -1)">-</button>
                                 <input type="number" min="1" value="${p.cantidad}"
                                        onfocus="this.select()"
+                                       onmouseup="event.preventDefault()"
                                        onchange="fijarCantidad('${p.key}', this.value)"
-                                       onkeydown="if(event.key==='Enter'){ this.blur(); }">
+                                       onkeydown="if(event.key==='Enter'){ this.blur(); inputBuscar.focus(); }">
                                 <button type="button" onclick="cambiarCantidad('${p.key}', 1)">+</button>
                             </div>
                         </td>
@@ -717,10 +718,14 @@
     // Mantener el foco en el buscador para que la pistola lectora
     // siempre tenga dónde "escribir", incluso si el cajero hizo clic
     // en otra parte de la pantalla.
+    // Excepción: si el cajero hace clic en un campo para escribir (por
+    // ejemplo la cantidad del carrito), el foco se queda ahí. Antes el
+    // buscador le quitaba el foco al instante y no dejaba escribir.
     document.addEventListener('click', function(e){
-        if (!e.target.closest('.gf-pos-side') && !e.target.closest('.gf-pos-sugerencias')){
-            inputBuscar.focus();
+        if (e.target.closest('input, select, textarea, .gf-pos-side, .gf-pos-sugerencias')){
+            return;
         }
+        inputBuscar.focus();
     });
 
     // ---------- MÉTODO DE PAGO ----------
