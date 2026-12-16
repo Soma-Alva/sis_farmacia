@@ -42,6 +42,22 @@
         </a>
     </div>
     <div class="col-md-4">
+        <a href="{{ route('reportes.descuentos') }}" class="gf-rep-card">
+            <div class="ic" style="background:#B4452F;"><i class="bi bi-tag"></i></div>
+            <h5>Descuentos otorgados</h5>
+            <p>Qué ventas llevaron descuento, de cuánto, quién las hizo y el motivo. Por defecto muestra el día de hoy.</p>
+            <span><i class="bi bi-file-earmark-excel"></i> Excel disponible</span>
+        </a>
+    </div>
+    <div class="col-md-4">
+        <a href="{{ route('reportes.cierres') }}" class="gf-rep-card">
+            <div class="ic" style="background:#8C3A2A;"><i class="bi bi-cash-stack"></i></div>
+            <h5>Cierres de caja</h5>
+            <p>Historial de turnos: efectivo esperado, contado y diferencia (sobrante o faltante), con el detalle de cada movimiento.</p>
+            <span><i class="bi bi-file-earmark-excel"></i> Excel disponible</span>
+        </a>
+    </div>
+    <div class="col-md-4">
         <a href="{{ route('reportes.kardex') }}" class="gf-rep-card">
             <div class="ic" style="background:#3F7D8C;"><i class="bi bi-journal-text"></i></div>
             <h5>Kardex de inventario</h5>

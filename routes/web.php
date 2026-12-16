@@ -168,6 +168,9 @@ Route::middleware(['auth', 'role:ADMINISTRADOR'])->prefix('reportes')->group(fun
     Route::get('/ventas', [ReporteController::class, 'ventas'])->name('reportes.ventas');
     Route::get('/ventas/excel', [ReporteController::class, 'ventasExcel'])->name('reportes.ventas.excel');
 
+    Route::get('/descuentos', [ReporteController::class, 'descuentos'])->name('reportes.descuentos');
+    Route::get('/descuentos/excel', [ReporteController::class, 'descuentosExcel'])->name('reportes.descuentos.excel');
+
     Route::get('/cierres', [ReporteController::class, 'cierres'])->name('reportes.cierres');
     Route::get('/cierres/excel', [ReporteController::class, 'cierresExcel'])->name('reportes.cierres.excel');
     Route::get('/cierres/{id}', [ReporteController::class, 'cierreDetalle'])->whereNumber('id')->name('reportes.cierres.show');

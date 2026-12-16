@@ -91,7 +91,7 @@
             <div class="table-responsive">
                 <table class="gf-table table-hover">
                     <thead>
-                        <tr><th>Ticket</th><th>Fecha</th><th>Cliente</th><th>Cajero</th><th>Pago</th><th class="text-end">Total</th><th>Estado</th></tr>
+                        <tr><th>Ticket</th><th>Fecha</th><th>Cliente</th><th>Cajero</th><th>Pago</th><th class="text-end">Descuento</th><th class="text-end">Total</th><th>Estado</th></tr>
                     </thead>
                     <tbody>
                         @foreach($ventas as $v)
@@ -101,6 +101,7 @@
                                 <td>{{ $v->cliente_nombre ?: 'Cliente General' }}</td>
                                 <td>{{ $v->cajero ?: '—' }}</td>
                                 <td><span class="gf-badge gf-badge-neutro">{{ $v->metodo_pago }}</span></td>
+                                <td class="text-end">@if((float) $v->descuento > 0)<span style="color:#B4452F;font-weight:600;">- C$ {{ number_format($v->descuento, 2) }}</span>@else<span class="gf-page-subtitle">—</span>@endif</td>
                                 <td class="text-end">C$ {{ number_format($v->total, 2) }}</td>
                                 <td>
                                     @if($v->estado === 'ANULADA') <span class="gf-badge gf-badge-peligro">Anulada</span>

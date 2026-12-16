@@ -303,6 +303,75 @@ class ReporteController extends Controller
     }
 
     // ---------------------------------------------------------------
+    // Descuentos otorgados
+    // ---------------------------------------------------------------
+    private function descuentosQuery(Carbon $desde, Carbon $hasta)
+    {
+        return DB::table('ventas as v')
+            ->leftJoin('usuarios as u', 'u.id_usuario', '=', 'v.id_usuario')
+            ->where('v.estado', 'COMPLETADA')
+            ->where('v.descuento', '>', 0)
+            ->whereBetween('v.fecha_venta', [$desde, $hasta]);
+    }
+
+    public function descuentos(Request $request)
+    {
+        // Por defecto, el día de hoy
+        [$periodo, $desde, $hasta] = ReporteService::rango($request->input('periodo', 'hoy'), $request->input('desde'), $request->input('hasta'));
+
+        $tot = $this->descuentosQuery($desde, $hasta)
+            ->selectRaw('COUNT(*) as ventas, COALESCE(SUM(v.descuento),0) as descuento, COALESCE(SUM(v.total),0) as cobrado')
+            ->first();
+        $totalVentas = (int) DB::table('ventas')->where('estado', 'COMPLETADA')->whereBetween('fecha_venta', [$desde, $hasta])->count();
+
+        $ventas = $this->descuentosQuery($desde, $hasta)
+            ->select('v.id_venta', 'v.numero_ticket', 'v.fecha_venta', 'v.cliente_nombre', 'u.nombre_completo as cajero',
+                'v.metodo_pago', 'v.descuento', 'v.total', 'v.motivo_descuento')
+            ->orderByDesc('v.fecha_venta')
+            ->paginate(20)->withQueryString();
+
+        return view('reportes.descuentos', compact('periodo', 'desde', 'hasta', 'tot', 'totalVentas', 'ventas'));
+    }
+
+    public function descuentosExcel(Request $request)
+    {
+        [, $desde, $hasta] = ReporteService::rango($request->input('periodo', 'hoy'), $request->input('desde'), $request->input('hasta'));
+        $filas = $this->descuentosQuery($desde, $hasta)
+            ->select('v.numero_ticket', 'v.fecha_venta', 'v.cliente_nombre', 'u.nombre_completo as cajero',
+                'v.metodo_pago', 'v.descuento', 'v.total', 'v.motivo_descuento')
+            ->orderBy('v.fecha_venta')->get();
+
+        $x = new X();
+        $h = $x->hoja('Descuentos');
+        $this->encabezado($x, $h, 'Descuentos otorgados', $desde, $hasta);
+        foreach ([1 => 16, 2 => 17, 3 => 24, 4 => 22, 5 => 15, 6 => 15, 7 => 15, 8 => 34] as $c => $w) { $x->ancho($h, $c, $w); }
+        $x->fila($h, 5, ['Ticket', 'Fecha', 'Cliente', 'Cajero', 'Método', 'Descuento', 'Total cobrado', 'Motivo'], X::S_ENCABEZADO);
+        $r = 6;
+        foreach ($filas as $v) {
+            $x->celda($h, $r, 1, $v->numero_ticket, X::S_TEXTO);
+            $x->celda($h, $r, 2, Carbon::parse($v->fecha_venta)->format('d/m/Y H:i'), X::S_TEXTO);
+            $x->celda($h, $r, 3, $v->cliente_nombre ?: 'Cliente General', X::S_TEXTO);
+            $x->celda($h, $r, 4, $v->cajero ?: '—', X::S_TEXTO);
+            $x->celda($h, $r, 5, $v->metodo_pago, X::S_TEXTO);
+            $x->celda($h, $r, 6, (float) $v->descuento, X::S_DINERO);
+            $x->celda($h, $r, 7, (float) $v->total, X::S_DINERO);
+            $x->celda($h, $r, 8, $v->motivo_descuento ?: '—', X::S_TEXTO);
+            $r++;
+        }
+        if ($filas->count() > 0) {
+            $ult = $r - 1;
+            $x->celda($h, $r, 1, 'TOTAL (' . $filas->count() . ' ventas)', X::S_TOTAL_ETIQUETA);
+            for ($c = 2; $c <= 5; $c++) { $x->celda($h, $r, $c, '', X::S_TOTAL_ETIQUETA); }
+            $x->formula($h, $r, 6, "SUM(F6:F{$ult})", (float) $filas->sum('descuento'), X::S_TOTAL_DINERO);
+            $x->formula($h, $r, 7, "SUM(G6:G{$ult})", (float) $filas->sum('total'), X::S_TOTAL_DINERO);
+            $x->celda($h, $r, 8, '', X::S_TOTAL_ETIQUETA);
+        }
+        $x->congelar($h, 6);
+
+        return $this->descargar($x, 'descuentos_otorgados', $desde, $hasta);
+    }
+
+    // ---------------------------------------------------------------
     // Cierres de caja
     // ---------------------------------------------------------------
     public function cierres(Request $request)
