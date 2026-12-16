@@ -219,7 +219,7 @@ class ReporteService
     {
         $v = DB::table('ventas')->where('estado', 'COMPLETADA')
             ->whereBetween('fecha_venta', [$desde, $hasta])
-            ->selectRaw('COUNT(*) as tickets, COALESCE(SUM(subtotal),0) as neto, COALESCE(SUM(igv),0) as iva, COALESCE(SUM(total),0) as cobrado')
+            ->selectRaw('COUNT(*) as tickets, COALESCE(SUM(subtotal),0) as neto, COALESCE(SUM(igv),0) as iva, COALESCE(SUM(total),0) as cobrado, COALESCE(SUM(descuento),0) as descuentos')
             ->first();
 
         $costo = (float) DB::table('detalle_ventas as dv')
@@ -238,6 +238,7 @@ class ReporteService
             'neto' => $neto,
             'iva' => (float) $v->iva,
             'cobrado' => (float) $v->cobrado,
+            'descuentos' => (float) $v->descuentos,
             'costo' => $costo,
             'utilidad' => $utilidad,
             'margen' => $neto > 0 ? $utilidad / $neto : 0,
@@ -562,7 +563,7 @@ class ReporteService
 
     public function ventasResumen($queryFactory): array
     {
-        $tot = $queryFactory()->selectRaw('COUNT(*) as tickets, COALESCE(SUM(v.subtotal),0) as subtotal, COALESCE(SUM(v.igv),0) as igv, COALESCE(SUM(v.total),0) as total')->first();
+        $tot = $queryFactory()->selectRaw('COUNT(*) as tickets, COALESCE(SUM(v.subtotal),0) as subtotal, COALESCE(SUM(v.igv),0) as igv, COALESCE(SUM(v.total),0) as total, COALESCE(SUM(v.descuento),0) as descuento')->first();
 
         $porDia = $queryFactory()->selectRaw('DATE(v.fecha_venta) as fecha, COUNT(*) as tickets, SUM(v.total) as total')
             ->groupBy('fecha')->orderBy('fecha')->get();
@@ -576,7 +577,7 @@ class ReporteService
 
     public static function filaVenta($q)
     {
-        return $q->select('v.id_venta', 'v.numero_ticket', 'v.fecha_venta', 'v.cliente_nombre', 'u.nombre_completo as cajero', 'v.metodo_pago', 'v.subtotal', 'v.igv', 'v.total', 'v.estado')
+        return $q->select('v.id_venta', 'v.numero_ticket', 'v.fecha_venta', 'v.cliente_nombre', 'u.nombre_completo as cajero', 'v.metodo_pago', 'v.subtotal', 'v.igv', 'v.descuento', 'v.total', 'v.estado')
             ->orderByDesc('v.fecha_venta');
     }
 }

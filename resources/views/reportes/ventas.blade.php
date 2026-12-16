@@ -54,7 +54,7 @@
     <div class="col-6 col-lg-3"><div class="gf-rep-kpi"><div class="et">Ventas</div><div class="val">{{ $tot->tickets }}</div></div></div>
     <div class="col-6 col-lg-3"><div class="gf-rep-kpi"><div class="et">Subtotal (sin IVA)</div><div class="val">C$ {{ number_format($tot->subtotal, 2) }}</div></div></div>
     <div class="col-6 col-lg-3"><div class="gf-rep-kpi"><div class="et">IVA</div><div class="val">C$ {{ number_format($tot->igv, 2) }}</div></div></div>
-    <div class="col-6 col-lg-3"><div class="gf-rep-kpi"><div class="et">Total</div><div class="val pos">C$ {{ number_format($tot->total, 2) }}</div></div></div>
+    <div class="col-6 col-lg-3"><div class="gf-rep-kpi"><div class="et">Total</div><div class="val pos">C$ {{ number_format($tot->total, 2) }}</div>@if((float) $tot->descuento > 0)<div class="sub">Incluye descuentos por C$ {{ number_format($tot->descuento, 2) }}</div>@endif</div></div>
 </div>
 
 <div class="row g-3 mb-3">

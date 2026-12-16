@@ -34,6 +34,9 @@
         <div class="col-md-4">
             <div class="gf-page-subtitle">Total</div>
             <div class="fw-semibold">C$ {{ number_format($venta->total,2) }}</div>
+            @if((float) $venta->descuento > 0)
+                <small class="text-muted">Incluye descuento de C$ {{ number_format($venta->descuento,2) }}@if($venta->motivo_descuento) ({{ $venta->motivo_descuento }})@endif</small>
+            @endif
         </div>
     </div>
 </div>
@@ -58,7 +61,7 @@
                         <td class="fw-semibold">{{ $item->nombre }}@if($item->presentacion) <small class="text-muted">({{ $item->presentacion }})</small>@endif</td>
                         <td>{{ $item->cantidad }}</td>
                         <td>C$ @dinero($item->precio_unitario)</td>
-                        <td>C$ {{ number_format($item->subtotal,2) }}</td>
+                        <td>C$ {{ number_format($item->subtotal + ($item->descuento ?? 0),2) }}</td>
                         <td>{{ $item->numero_lote ?? '—' }}</td>
                         <td>{{ $item->fecha_vencimiento ?? '—' }}</td>
                     </tr>

@@ -124,6 +124,7 @@
                             <td class="text-end" style="color:{{ $perdidaVencidos > 0 ? '#B4452F' : 'inherit' }};">C$ {{ number_format($perdidaVencidos, 2) }}</td>
                         </tr>
                         <tr><td>Compras de mercadería del periodo</td><td class="text-end">C$ {{ number_format($comprasPeriodo, 2) }}</td></tr>
+                        <tr><td>Descuentos otorgados (ya restados de las ventas)</td><td class="text-end">C$ {{ number_format($a['descuentos'] ?? 0, 2) }}</td></tr>
                         <tr><td>IVA cobrado (no es ingreso propio)</td><td class="text-end">C$ {{ number_format($a['iva'], 2) }}</td></tr>
                         <tr>
                             <td>Ventas anuladas</td>

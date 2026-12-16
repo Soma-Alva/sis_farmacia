@@ -162,6 +162,7 @@ class ReporteController extends Controller
             ['Tickets (ventas completadas)', $a['tickets'], X::S_ENTERO],
             ['IVA cobrado (no es ingreso propio)', $a['iva'], X::S_DINERO],
             ['Total cobrado a clientes (con IVA)', $a['cobrado'], X::S_DINERO],
+            ['Descuentos otorgados (ya restados de las ventas)', $a['descuentos'] ?? 0, X::S_DINERO],
             ['Ventas anuladas (cantidad)', (int) $b['anuladas']->n, X::S_ENTERO],
             ['Ventas anuladas (monto)', (float) $b['anuladas']->total, X::S_DINERO],
             ['Compras de mercadería del periodo', $b['comprasPeriodo'], X::S_DINERO],
@@ -299,6 +300,180 @@ class ReporteController extends Controller
         }
 
         return $this->descargar($x, 'ventas_detalladas', $desde, $hasta);
+    }
+
+    // ---------------------------------------------------------------
+    // Cierres de caja
+    // ---------------------------------------------------------------
+    public function cierres(Request $request)
+    {
+        [$periodo, $desde, $hasta] = $this->rango($request);
+        $estado = $request->input('estado');
+        $soloDif = $request->boolean('solo_dif');
+
+        $turnos = $this->reportes->cierres($desde, $hasta, $estado, $soloDif);
+        $resumen = $this->reportes->resumenCierres($turnos);
+
+        $porPagina = 15;
+        $pagina = LengthAwarePaginator::resolveCurrentPage('page');
+        $lista = new LengthAwarePaginator(
+            $turnos->slice(($pagina - 1) * $porPagina, $porPagina)->values(),
+            $turnos->count(), $porPagina, $pagina,
+            ['path' => LengthAwarePaginator::resolveCurrentPath(), 'query' => $request->query()]
+        );
+
+        return view('reportes.cierres', compact('periodo', 'desde', 'hasta', 'estado', 'soloDif', 'resumen', 'lista'));
+    }
+
+    public function cierreDetalle(Request $request, int $id)
+    {
+        $d = $this->reportes->cierreDetalle($id);
+        abort_if(!$d, 404);
+
+        return view('reportes.cierre_detalle', $d);
+    }
+
+    public function cierresExcel(Request $request)
+    {
+        [, $desde, $hasta] = $this->rango($request);
+        $turnos = $this->reportes->cierres($desde, $hasta, $request->input('estado'), $request->boolean('solo_dif'));
+        $res = $this->reportes->resumenCierres($turnos);
+
+        $x = new X();
+        $h = $x->hoja('Cierres');
+        $this->encabezado($x, $h, 'Cierres de caja por turno', $desde, $hasta);
+        $anchos = [1 => 8, 2 => 17, 3 => 17, 4 => 20, 5 => 20, 6 => 15, 7 => 15, 8 => 15, 9 => 15, 10 => 16, 11 => 16, 12 => 15, 13 => 12, 14 => 15, 15 => 15, 16 => 15];
+        foreach ($anchos as $c => $w) { $x->ancho($h, $c, $w); }
+        $x->fila($h, 5, ['Turno', 'Apertura', 'Cierre', 'Abrió', 'Cerró', 'Saldo inicial', 'Ventas efectivo', 'Ingresos manuales', 'Egresos efectivo', 'Efectivo esperado', 'Efectivo contado', 'Diferencia', 'Resultado', 'Ventas tarjeta', 'Ventas transferencia', 'Ventas dólares'], X::S_ENCABEZADO);
+
+        $r = 6;
+        foreach ($turnos as $t) {
+            $x->celda($h, $r, 1, '#' . $t->id_caja, X::S_TEXTO);
+            $x->celda($h, $r, 2, $t->apertura->format('d/m/Y H:i'), X::S_TEXTO);
+            $x->celda($h, $r, 3, $t->cierre ? $t->cierre->format('d/m/Y H:i') : '—', X::S_TEXTO);
+            $x->celda($h, $r, 4, $t->abre ?: '—', X::S_TEXTO);
+            $x->celda($h, $r, 5, $t->cierra ?: '—', X::S_TEXTO);
+            $x->celda($h, $r, 6, $t->saldo_inicial, X::S_DINERO);
+            $x->celda($h, $r, 7, $t->v_efectivo, X::S_DINERO);
+            $x->celda($h, $r, 8, $t->ing_efectivo, X::S_DINERO);
+            $x->celda($h, $r, 9, $t->egr_efectivo, X::S_DINERO);
+            $x->celda($h, $r, 10, $t->esperado, X::S_DINERO);
+            if ($t->abierta) {
+                $x->celda($h, $r, 11, '', X::S_TEXTO);
+                $x->celda($h, $r, 12, '', X::S_TEXTO);
+                $x->celda($h, $r, 13, 'Abierta', X::S_TEXTO);
+            } else {
+                $x->celda($h, $r, 11, $t->contado, X::S_DINERO);
+                $x->formula($h, $r, 12, "K{$r}-J{$r}", $t->dif, X::S_DINERO);
+                $x->celda($h, $r, 13, $t->resultado, $t->resultado === 'Cuadra' ? X::S_BUENO : ($t->resultado === 'Faltante' ? X::S_MALO : X::S_TEXTO));
+            }
+            $x->celda($h, $r, 14, $t->v_tarjeta, X::S_DINERO);
+            $x->celda($h, $r, 15, $t->v_transferencia, X::S_DINERO);
+            $x->celda($h, $r, 16, $t->v_dolares, X::S_DINERO);
+            $r++;
+        }
+        if ($turnos->count() > 0) {
+            $ult = $r - 1;
+            $x->celda($h, $r, 1, 'TOTAL', X::S_TOTAL_ETIQUETA);
+            for ($c = 2; $c <= 5; $c++) { $x->celda($h, $r, $c, '', X::S_TOTAL_ETIQUETA); }
+            $sumas = [
+                6 => $turnos->sum('saldo_inicial'), 7 => $turnos->sum('v_efectivo'), 8 => $turnos->sum('ing_efectivo'),
+                9 => $turnos->sum('egr_efectivo'), 10 => $turnos->sum('esperado'), 11 => $turnos->where('abierta', false)->sum('contado'),
+                12 => $res['neto'], 14 => $turnos->sum('v_tarjeta'), 15 => $turnos->sum('v_transferencia'), 16 => $turnos->sum('v_dolares'),
+            ];
+            foreach ($sumas as $c => $v) {
+                $l = X::col($c);
+                $x->formula($h, $r, $c, "SUM({$l}6:{$l}{$ult})", $v, X::S_TOTAL_DINERO);
+            }
+            $x->celda($h, $r, 13, '', X::S_TOTAL_ETIQUETA);
+        }
+        $x->congelar($h, 6);
+
+        $h = $x->hoja('Resumen');
+        $this->encabezado($x, $h, 'Resumen de cierres', $desde, $hasta);
+        $x->ancho($h, 1, 34); $x->ancho($h, 2, 20);
+        $x->fila($h, 5, ['Concepto', 'Valor'], X::S_ENCABEZADO);
+        $filas = [
+            ['Turnos en el periodo', $res['turnos'], X::S_ENTERO],
+            ['Turnos cerrados', $res['cerrados'], X::S_ENTERO],
+            ['Turnos abiertos', $res['abiertos'], X::S_ENTERO],
+            ['Turnos que cuadraron', $res['cuadran'], X::S_ENTERO],
+            ['Total sobrantes', $res['sobrantes'], X::S_DINERO],
+            ['Total faltantes', $res['faltantes'], X::S_DINERO],
+            ['Diferencia neta', $res['neto'], X::S_DINERO_NEGRITA],
+            ['Ventas totales de los turnos', $res['ventas'], X::S_DINERO],
+        ];
+        $r = 6;
+        foreach ($filas as [$et, $v, $st]) {
+            $x->celda($h, $r, 1, $et, X::S_TEXTO);
+            $x->celda($h, $r, 2, $v, $st);
+            $r++;
+        }
+
+        return $this->descargar($x, 'cierres_caja', $desde, $hasta);
+    }
+
+    public function cierreDetalleExcel(int $id)
+    {
+        $d = $this->reportes->cierreDetalle($id);
+        abort_if(!$d, 404);
+        $t = $d['turno'];
+
+        $x = new X();
+        $h = $x->hoja('Turno #' . $t->id_caja);
+        $x->celda($h, 1, 1, config('farmacia.nombre', 'Grey Farmacia'), X::S_TITULO);
+        $x->celda($h, 2, 1, 'Detalle del turno de caja #' . $t->id_caja, X::S_SECCION);
+        $x->celda($h, 3, 1, 'Abrió: ' . ($t->abre ?: '—') . ' el ' . $t->apertura->format('d/m/Y H:i')
+            . ($t->cierre ? ' · Cerró: ' . ($t->cierra ?: '—') . ' el ' . $t->cierre->format('d/m/Y H:i') : ' · Turno abierto'), X::S_SUBTITULO);
+        $x->ancho($h, 1, 40); $x->ancho($h, 2, 18);
+
+        $x->fila($h, 5, ['Concepto', 'Monto'], X::S_ENCABEZADO);
+        $x->celda($h, 6, 1, 'Saldo inicial', X::S_TEXTO);               $x->celda($h, 6, 2, $t->saldo_inicial, X::S_DINERO);
+        $x->celda($h, 7, 1, '(+) Ventas en efectivo', X::S_TEXTO);      $x->celda($h, 7, 2, $t->v_efectivo, X::S_DINERO);
+        $x->celda($h, 8, 1, '(+) Ingresos manuales en efectivo', X::S_TEXTO); $x->celda($h, 8, 2, $t->ing_efectivo, X::S_DINERO);
+        $x->celda($h, 9, 1, '(−) Egresos en efectivo', X::S_TEXTO);     $x->celda($h, 9, 2, $t->egr_efectivo, X::S_DINERO);
+        $x->celda($h, 10, 1, 'EFECTIVO ESPERADO', X::S_TOTAL_ETIQUETA);
+        $x->formula($h, 10, 2, 'B6+B7+B8-B9', $t->saldo_inicial + $t->v_efectivo + $t->ing_efectivo - $t->egr_efectivo, X::S_TOTAL_DINERO);
+        if (!$t->abierta) {
+            $x->celda($h, 11, 1, 'Efectivo contado', X::S_TEXTO);   $x->celda($h, 11, 2, $t->contado, X::S_DINERO);
+            $x->celda($h, 12, 1, 'DIFERENCIA (' . $t->resultado . ')', X::S_TOTAL_ETIQUETA);
+            $x->formula($h, 12, 2, 'B11-B10', $t->contado - ($t->saldo_inicial + $t->v_efectivo + $t->ing_efectivo - $t->egr_efectivo), X::S_TOTAL_DINERO);
+        }
+        $x->celda($h, 14, 1, 'Otros medios de pago (no entran al efectivo)', X::S_SECCION);
+        $x->celda($h, 15, 1, 'Ventas con tarjeta', X::S_TEXTO);        $x->celda($h, 15, 2, $t->v_tarjeta, X::S_DINERO);
+        $x->celda($h, 16, 1, 'Ventas por transferencia', X::S_TEXTO);  $x->celda($h, 16, 2, $t->v_transferencia, X::S_DINERO);
+        $x->celda($h, 17, 1, 'Ventas en dólares', X::S_TEXTO);         $x->celda($h, 17, 2, $t->v_dolares, X::S_DINERO);
+
+        $h = $x->hoja('Movimientos');
+        $x->celda($h, 1, 1, 'Movimientos del turno #' . $t->id_caja, X::S_TITULO);
+        foreach ([1 => 17, 2 => 11, 3 => 15, 4 => 42, 5 => 18, 6 => 22, 7 => 16] as $c => $w) { $x->ancho($h, $c, $w); }
+        $x->fila($h, 3, ['Fecha', 'Tipo', 'Forma de pago', 'Descripción', 'Ticket', 'Usuario', 'Monto'], X::S_ENCABEZADO);
+        $r = 4;
+        foreach ($d['movimientos'] as $m) {
+            $x->celda($h, $r, 1, Carbon::parse($m->creado_en)->format('d/m/Y H:i'), X::S_TEXTO);
+            $x->celda($h, $r, 2, $m->tipo_movimiento === 'INGRESO' ? 'Ingreso' : 'Egreso', X::S_TEXTO);
+            $x->celda($h, $r, 3, ReporteService::etiquetaMetodo($m->forma_pago), X::S_TEXTO);
+            $x->celda($h, $r, 4, $m->descripcion ?: ($m->motivo ?: '—'), X::S_TEXTO);
+            $x->celda($h, $r, 5, $m->numero_ticket ?: '—', X::S_TEXTO);
+            $x->celda($h, $r, 6, $m->usuario ?: '—', X::S_TEXTO);
+            $x->celda($h, $r, 7, ($m->tipo_movimiento === 'INGRESO' ? 1 : -1) * (float) $m->monto, X::S_DINERO);
+            $r++;
+        }
+        if ($d['movimientos']->count() > 0) {
+            $ult = $r - 1;
+            $x->celda($h, $r, 1, 'NETO (ingresos − egresos, todos los medios)', X::S_TOTAL_ETIQUETA);
+            for ($c = 2; $c <= 6; $c++) { $x->celda($h, $r, $c, '', X::S_TOTAL_ETIQUETA); }
+            $neto = $d['movimientos']->sum(fn ($m) => ($m->tipo_movimiento === 'INGRESO' ? 1 : -1) * (float) $m->monto);
+            $x->formula($h, $r, 7, "SUM(G4:G{$ult})", $neto, X::S_TOTAL_DINERO);
+        }
+        $x->congelar($h, 4);
+
+        $tmp = tempnam(sys_get_temp_dir(), 'rep');
+        $x->guardar($tmp);
+
+        return response()->download($tmp, 'turno_caja_' . $t->id_caja . '.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend(true);
     }
 
     // ---------------------------------------------------------------

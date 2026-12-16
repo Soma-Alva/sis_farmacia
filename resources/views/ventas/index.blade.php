@@ -111,6 +111,14 @@
                 <div class="p-3 pt-2">
 
                 <div class="gf-pos-totales">
+                    <div class="gf-pos-linea" id="filaProductos" style="display:none;">
+                        <span>Productos</span>
+                        <span id="lblBruto">C$ 0.00</span>
+                    </div>
+                    <div class="gf-pos-linea" id="filaDescuento" style="display:none; color:#b42318;">
+                        <span>Descuento</span>
+                        <span id="lblDescuento">- C$ 0.00</span>
+                    </div>
                     <div class="gf-pos-linea">
                         <span>Subtotal</span>
                         <span id="lblSubtotal">C$ 0.00</span>
@@ -123,6 +131,15 @@
                         <span>Total a pagar</span>
                         <span id="lblTotal">C$ 0.00</span>
                     </div>
+                </div>
+
+                <div class="mb-2">
+                    <label class="gf-pos-label">Descuento a toda la venta (C$)</label>
+                    <input type="number" name="descuento" id="descuento" class="form-control"
+                           min="0" step="0.01" inputmode="decimal" placeholder="0.00" autocomplete="off">
+                    <div id="descuentoError" class="small text-danger mt-1" style="display:none;"></div>
+                    <input type="text" name="motivo_descuento" id="motivoDescuento" class="form-control mt-2"
+                           maxlength="255" placeholder="Motivo (opcional)" style="display:none;" autocomplete="off">
                 </div>
 
                 <div id="totalDolares" class="gf-banner warning" style="display:none;">
@@ -527,8 +544,12 @@
         if (carrito.length === 0) return;
         if (!confirm('¿Deseas vaciar el carrito y cancelar esta venta?')) return;
         carrito = [];
+        document.getElementById('descuento').value = '';
+        document.getElementById('motivoDescuento').value = '';
         render();
     }
+
+    let descuentoValido = true;
 
     function render(){
         const tbody = document.getElementById('carrito');
@@ -583,6 +604,43 @@
             carrito.map(p => ({ id: p.id, id_presentacion: p.idPres, cantidad: p.cantidad, precio: p.precio }))
         );
         total = redondear2(total);
+
+        // ---- Descuento a toda la venta (el servidor lo vuelve a validar) ----
+        const bruto = total;
+        const campoDesc = document.getElementById('descuento');
+        const errDesc = document.getElementById('descuentoError');
+        const descTexto = campoDesc.value.trim();
+        let descuentoAplicado = 0;
+        descuentoValido = true;
+        errDesc.style.display = 'none';
+
+        if (descTexto !== ''){
+            const d = Number(descTexto);
+            if (!isFinite(d) || d < 0){
+                descuentoValido = false;
+                errDesc.textContent = 'El descuento no es válido.';
+            } else if (Math.abs(d * 100 - Math.round(d * 100)) > 0.0001){
+                descuentoValido = false;
+                errDesc.textContent = 'Máximo 2 decimales.';
+            } else if (d > 0 && bruto <= 0){
+                descuentoValido = false;
+                errDesc.textContent = 'Agregue productos antes de dar un descuento.';
+            } else if (d > 0 && d >= bruto){
+                descuentoValido = false;
+                errDesc.textContent = 'Debe ser menor al subtotal (C$ ' + formatear(bruto) + ').';
+            } else {
+                descuentoAplicado = d;
+            }
+            if (!descuentoValido) errDesc.style.display = 'block';
+        }
+
+        document.getElementById('motivoDescuento').style.display = descuentoAplicado > 0 ? 'block' : 'none';
+        document.getElementById('filaProductos').style.display = descuentoAplicado > 0 ? 'flex' : 'none';
+        document.getElementById('filaDescuento').style.display = descuentoAplicado > 0 ? 'flex' : 'none';
+        document.getElementById('lblBruto').textContent = 'C$ ' + formatear(bruto);
+        document.getElementById('lblDescuento').textContent = '- C$ ' + formatear(descuentoAplicado);
+
+        total = redondear2(bruto - descuentoAplicado);
         document.getElementById('totalInput').value = total;
 
         let subtotalSinIva = total;
@@ -769,6 +827,12 @@
             return false;
         }
 
+        if (!descuentoValido){
+            alert('Corrija el descuento antes de finalizar la venta.');
+            document.getElementById('descuento').focus();
+            return false;
+        }
+
         const metodo = document.getElementById('metodo_pago').value;
 
         if ((metodo === 'EFECTIVO' || metodo === 'DOLARES')){
@@ -779,8 +843,18 @@
             }
         }
 
+        const desc = parseFloat(document.getElementById('descuento').value) || 0;
+        if (desc > 0){
+            const totalPagar = parseFloat(document.getElementById('totalInput').value) || 0;
+            if (!confirm('¿Dar un descuento de C$ ' + formatear(desc) + ' a esta venta?\n\nTotal a cobrar: C$ ' + formatear(totalPagar))){
+                return false;
+            }
+        }
+
         return true;
     }
+
+    document.getElementById('descuento').addEventListener('input', render);
 
     actualizarVisibilidadPago();
     render();

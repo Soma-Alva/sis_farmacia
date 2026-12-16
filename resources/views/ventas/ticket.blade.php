@@ -219,7 +219,7 @@
                 </td>
                 <td class="gf-ticket-num">{{ $item->cantidad }}</td>
                 <td class="gf-ticket-num">@dinero($item->precio_unitario)</td>
-                <td class="gf-ticket-num">{{ number_format($item->subtotal, 2) }}</td>
+                <td class="gf-ticket-num">{{ number_format($item->subtotal + ($item->descuento ?? 0), 2) }}</td>
             </tr>
             @endforeach
         </tbody>
@@ -229,6 +229,16 @@
 
     <div class="gf-ticket-totales">
         <table>
+            @if((float) $venta->descuento > 0)
+            <tr>
+                <td>Productos:</td>
+                <td class="gf-ticket-num">C$ {{ number_format($venta->total + $venta->descuento, 2) }}</td>
+            </tr>
+            <tr>
+                <td>Descuento:</td>
+                <td class="gf-ticket-num">- C$ {{ number_format($venta->descuento, 2) }}</td>
+            </tr>
+            @endif
             <tr>
                 <td>Subtotal:</td>
                 <td class="gf-ticket-num">C$ {{ number_format($venta->subtotal, 2) }}</td>
