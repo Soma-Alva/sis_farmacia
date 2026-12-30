@@ -188,6 +188,7 @@
                 <label class="gf-pos-label">Observaciones</label>
                 <textarea name="observaciones" class="form-control" rows="2"></textarea>
 
+                <input type="hidden" name="token_envio" value="{{ $tokenEnvio }}">
                 <input type="hidden" name="productos" id="productosInput">
                 <input type="hidden" name="total" id="totalInput">
 
@@ -855,6 +856,43 @@
     }
 
     document.getElementById('descuento').addEventListener('input', render);
+
+    // ---- Candado contra doble envío ----
+    // Después de pasar las validaciones, el primer envío bloquea el formulario:
+    // el botón se desactiva y cualquier otro envío (clic, Enter) se ignora.
+    // El servidor además rechaza cualquier envío repetido (código único).
+    (function(){
+        const formVenta = document.getElementById('formVenta');
+        const btnFinalizar = formVenta.querySelector('.gf-pos-finalizar');
+        const textoOriginal = btnFinalizar.textContent;
+        let enviando = false;
+        let liberar = null;
+
+        function desbloquear(){
+            enviando = false;
+            btnFinalizar.disabled = false;
+            btnFinalizar.textContent = textoOriginal;
+            if (liberar){ clearTimeout(liberar); liberar = null; }
+        }
+
+        formVenta.addEventListener('submit', function(e){
+            if (enviando){
+                e.preventDefault();
+                return;
+            }
+            enviando = true;
+            btnFinalizar.disabled = true;
+            btnFinalizar.textContent = 'Procesando…';
+            // Seguridad: si el servidor no responde, se libera luego de 30 s
+            // (el servidor igual rechaza un duplicado).
+            liberar = setTimeout(desbloquear, 30000);
+        });
+
+        // Si el navegador restaura la página (botón Atrás), vuelve a estar libre.
+        window.addEventListener('pageshow', function(ev){
+            if (ev.persisted) desbloquear();
+        });
+    })();
 
     actualizarVisibilidadPago();
     render();

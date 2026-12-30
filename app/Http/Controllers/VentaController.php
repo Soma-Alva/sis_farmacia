@@ -47,7 +47,11 @@ class VentaController extends Controller
                 : null;
         });
 
-        return view('ventas.index', compact('productos', 'caja'));
+        // Código único de ESTA pantalla de venta: el servidor solo lo acepta
+        // una vez, así una venta no se puede registrar dos veces.
+        $tokenEnvio = (string) \Illuminate\Support\Str::uuid();
+
+        return view('ventas.index', compact('productos', 'caja', 'tokenEnvio'));
     }
 
     public function historial(Request $request)
@@ -491,6 +495,19 @@ class VentaController extends Controller
     // Procesar venta
     public function procesar(Request $request)
     {
+        // ---- Protección contra envíos duplicados ----
+        $token = trim((string) $request->input('token_envio'));
+
+        if ($token === '' || strlen($token) > 64) {
+            return back()->with('error',
+                'La pantalla de ventas estaba desactualizada. Se recargó: revise el carrito e intente de nuevo.');
+        }
+
+        // Si ese envío ya se registró, no se cobra otra vez.
+        if ($ya = $this->ventaDeEnvio($token)) {
+            return $this->respuestaDuplicada($ya);
+        }
+
         $request->validate([
             'descuento'        => 'nullable|numeric|min:0',
             'motivo_descuento' => 'nullable|string|max:255',
@@ -553,14 +570,17 @@ class VentaController extends Controller
         try {
 
             //  Generar ticket
-            $ticket = 'TICKET-' . time();
+            $ticket = 'TICKET-' . now()->format('YmdHis') . '-' . strtoupper(\Illuminate\Support\Str::random(4));
 
             //  La caja abierta decide si esta venta lleva IVA y a qué
             //  tasa (en Nicaragua los medicamentos están exentos por
             //  el Art. 114 de la Constitución, así que muchas cajas
             //  de farmacia van a tener esto desmarcado).
+            //  lockForUpdate: dos ventas a la vez se atienden una tras otra,
+            //  así el saldo de caja nunca se pisa.
             $cajaAbierta = DB::table('caja')
                 ->where('estado', 'ABIERTA')
+                ->lockForUpdate()
                 ->first();
 
             if ($cajaAbierta && $cajaAbierta->aplica_iva) {
@@ -577,6 +597,7 @@ class VentaController extends Controller
             //  Insertar venta completa
             $ventaId = DB::table('ventas')->insertGetId([
                 'numero_ticket' => $ticket,
+                'token_envio' => $token,
                 'id_usuario' => auth()->user()->id_usuario,
                 'fecha_venta' => now(),
 
@@ -720,6 +741,18 @@ class VentaController extends Controller
                 ->with('success', 'Venta realizada correctamente')
                 ->with('venta_completada', $ventaId);
 
+        } catch (\Illuminate\Database\QueryException $e) {
+
+            DB::rollback();
+
+            // Otro envío igual ganó la carrera: el índice único del
+            // código lo rechazó. Se responde con la venta ya registrada.
+            if ($ya = $this->ventaDeEnvio($token)) {
+                return $this->respuestaDuplicada($ya);
+            }
+
+            return back()->with('error', $e->getMessage());
+
         } catch (\Exception $e) {
 
             DB::rollback();
@@ -727,5 +760,17 @@ class VentaController extends Controller
             return back()->with('error', $e->getMessage());
 
         }
+    }
+
+    private function ventaDeEnvio(string $token)
+    {
+        return DB::table('ventas')->where('token_envio', $token)->first();
+    }
+
+    private function respuestaDuplicada($venta)
+    {
+        return redirect()->route('ventas.index')
+            ->with('success', 'Esta venta ya estaba registrada (' . $venta->numero_ticket . '). No se cobró dos veces.')
+            ->with('venta_completada', $venta->id_venta);
     }
 }
