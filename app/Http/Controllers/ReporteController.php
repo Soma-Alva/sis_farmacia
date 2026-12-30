@@ -303,6 +303,16 @@ class ReporteController extends Controller
     }
 
     // ---------------------------------------------------------------
+    // Dinero acumulado
+    // ---------------------------------------------------------------
+    public function acumulado()
+    {
+        $d = $this->reportes->acumuladoCaja();
+
+        return view('reportes.acumulado', ['d' => $d]);
+    }
+
+    // ---------------------------------------------------------------
     // Descuentos otorgados
     // ---------------------------------------------------------------
     private function descuentosQuery(Carbon $desde, Carbon $hasta)

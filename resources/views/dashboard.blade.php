@@ -281,6 +281,19 @@
     </div>
 
     @if($esAdmin)
+    @if($acumulado && !$acumulado['vacio'])
+    <div class="col-6 col-xl-3">
+        <a href="{{ route('reportes.acumulado') }}" class="gf-stat-enlace">
+            <div class="gf-stat gf-stat-clickable">
+                <div class="icono" style="background:#2F7A4B;"><i class="bi bi-safe2"></i></div>
+                <div class="etiqueta">Supercaja (debería haber)</div>
+                <div class="valor">C$ {{ number_format($acumulado['superTotal'], 2) }}</div>
+                <div class="gf-kpi-sub">Efectivo C$ {{ number_format($acumulado['superEfectivo'], 2) }} · Banco C$ {{ number_format($acumulado['superBanco'], 2) }}</div>
+            </div>
+        </a>
+    </div>
+    @endif
+
     <div class="col-6 col-xl-3">
         <div class="gf-stat">
             <div class="icono" style="background:#6B5B95;"><i class="bi bi-graph-up-arrow"></i></div>

@@ -542,6 +542,169 @@ class ReporteService
     // ------------------------------------------------------------------
     // Ventas detalladas
     // ------------------------------------------------------------------
+    /**
+     * Dinero acumulado desde la primera venta: la cuenta completa, hecha
+     * SOLO con los movimientos de caja (cada venta, ingreso y egreso se
+     * registra en el momento en que ocurre), así que no depende de que
+     * los días se hayan cerrado. Las ventas anuladas ya tienen monto 0.
+     *
+     * Efectivo físico = EFECTIVO + DOLARES (en C$); banco = TARJETA + TRANSFERENCIA.
+     */
+    public function acumuladoCaja(): array
+    {
+        $base = DB::table('movimientos_caja')->whereNotNull('id_venta')->min('id_caja');
+        if (!$base) {
+            return ['vacio' => true];
+        }
+
+        $cajas = DB::table('caja')->where('id_caja', '>=', $base)->orderBy('id_caja')->get();
+        $ids = $cajas->pluck('id_caja')->all();
+        $cajaPorId = $cajas->keyBy('id_caja');
+
+        $movs = DB::table('movimientos_caja')
+            ->whereIn('id_caja', $ids)
+            ->orderBy('creado_en')->orderBy('id_movimiento')
+            ->get(['id_caja', 'id_venta', 'id_compra', 'tipo_movimiento', 'forma_pago', 'monto', 'descripcion', 'motivo', 'creado_en']);
+
+        $formas = self::METODOS;
+        $cero = array_fill_keys($formas, 0.0);
+        $ventas = $cero; $otrosIng = $cero; $egresos = $cero;
+        $porCaja = []; $porDia = [];
+        $egresosPorCompra = 0.0;
+        $listaEgresos = []; $listaOtros = [];
+
+        foreach ($cajas as $c) {
+            $porCaja[$c->id_caja] = ['ef_in' => 0.0, 'ef_out' => 0.0];
+        }
+
+        foreach ($movs as $m) {
+            $monto = (float) $m->monto;
+            $forma = $m->forma_pago;
+            $esFisico = in_array($forma, ['EFECTIVO', 'DOLARES'], true);
+            $esIngreso = $m->tipo_movimiento === 'INGRESO';
+            $esVenta = $m->id_venta !== null;
+
+            if ($forma && isset($cero[$forma])) {
+                if ($esIngreso && $esVenta) { $ventas[$forma] += $monto; }
+                elseif ($esIngreso) { $otrosIng[$forma] += $monto; }
+                else { $egresos[$forma] += $monto; }
+            }
+            if (!$esIngreso && $m->id_compra !== null) { $egresosPorCompra += $monto; }
+            if ($monto > 0 && !$esVenta) {
+                $fila = ['fecha' => $m->creado_en, 'forma' => $forma, 'monto' => $monto, 'detalle' => trim(($m->motivo ?: '') . ($m->descripcion ? ' · ' . $m->descripcion : ''))];
+                if ($esIngreso) { $listaOtros[] = $fila; } else { $listaEgresos[] = $fila; }
+            }
+
+            if ($esFisico) {
+                $porCaja[$m->id_caja][$esIngreso ? 'ef_in' : 'ef_out'] += $monto;
+            }
+
+            $dia = Carbon::parse($m->creado_en)->toDateString();
+            $porDia[$dia] ??= ['ventas' => 0.0, 'otros' => 0.0, 'egresos' => 0.0, 'cajas' => []];
+            if ($esIngreso && $esVenta) { $porDia[$dia]['ventas'] += $monto; }
+            elseif ($esIngreso) { $porDia[$dia]['otros'] += $monto; }
+            else { $porDia[$dia]['egresos'] += $monto; }
+            $porDia[$dia]['cajas'][$m->id_caja] = true;
+        }
+
+        // Efectivo esperado al final de cada turno y "saltos" entre un turno
+        // y la apertura del siguiente (dinero que entró o salió de la gaveta
+        // sin registrarse como ingreso o egreso).
+        $turnos = []; $saltos = []; $prevEsperado = null; $sumaSaltos = 0.0;
+        foreach ($cajas as $c) {
+            $esperado = (float) $c->saldo_inicial + $porCaja[$c->id_caja]['ef_in'] - $porCaja[$c->id_caja]['ef_out'];
+            $salto = null;
+            if ($prevEsperado !== null) {
+                $salto = round((float) $c->saldo_inicial - $prevEsperado, 2);
+                if (abs($salto) >= 0.01) {
+                    $saltos[] = ['fecha' => $c->fecha_apertura, 'monto' => $salto, 'id_caja' => $c->id_caja];
+                    $sumaSaltos += $salto;
+                }
+            }
+            $turnos[] = ['caja' => $c, 'ef_in' => $porCaja[$c->id_caja]['ef_in'], 'ef_out' => $porCaja[$c->id_caja]['ef_out'], 'esperado' => $esperado, 'salto' => $salto];
+            $prevEsperado = $esperado;
+        }
+
+        $fondoInicial = (float) $cajas->first()->saldo_inicial;
+        $ventasEf = $ventas['EFECTIVO'] + $ventas['DOLARES'];
+        $otrosEf = $otrosIng['EFECTIVO'] + $otrosIng['DOLARES'];
+        $egresosEf = $egresos['EFECTIVO'] + $egresos['DOLARES'];
+        $efectivoRegistrado = $fondoInicial + $ventasEf + $otrosEf - $egresosEf;
+        $efectivoAhora = $prevEsperado; // = registrado + saltos
+        $banco = ($ventas['TARJETA'] + $ventas['TRANSFERENCIA'])
+            + ($otrosIng['TARJETA'] + $otrosIng['TRANSFERENCIA'])
+            - ($egresos['TARJETA'] + $egresos['TRANSFERENCIA']);
+
+        // SUPERCAJA: todo lo recogido desde la primera venta menos todo lo
+        // que sale. No depende del fondo de cada turno ni de la gaveta.
+        $superVentas = array_sum($ventas);
+        $superOtros = array_sum($otrosIng);
+        $superEgresos = array_sum($egresos);
+        $superTotal = $superVentas + $superOtros - $superEgresos;
+        $superEfectivo = ($ventas['EFECTIVO'] + $ventas['DOLARES']) + ($otrosIng['EFECTIVO'] + $otrosIng['DOLARES']) - ($egresos['EFECTIVO'] + $egresos['DOLARES']);
+        $superBanco = $superTotal - $superEfectivo;
+
+        // Detalle por día
+        ksort($porDia);
+        $hoy = now()->toDateString();
+        $dias = []; $acum = 0.0; $diasTrabajados = 0; $diasSinCerrar = 0;
+        foreach ($porDia as $fecha => $d) {
+            $neto = $d['ventas'] + $d['otros'] - $d['egresos'];
+            $acum += $neto;
+            $estado = 'Cerrada';
+            foreach (array_keys($d['cajas']) as $idc) {
+                $c = $cajaPorId[$idc];
+                if ($c->estado === 'ABIERTA') {
+                    $estado = ($c->fecha_apertura < $hoy) ? 'Sin cerrar' : 'En curso';
+                }
+            }
+            if ($d['ventas'] > 0) { $diasTrabajados++; }
+            if ($estado === 'Sin cerrar') { $diasSinCerrar++; }
+            $dias[] = ['fecha' => $fecha, 'ventas' => $d['ventas'], 'otros' => $d['otros'], 'egresos' => $d['egresos'], 'neto' => $neto, 'acumulado' => $acum, 'estado' => $estado];
+        }
+
+        // Verificaciones de integridad
+        $ventasSinMov = DB::table('ventas')
+            ->where('estado', 'COMPLETADA')
+            ->where('id_venta', '>=', (int) DB::table('movimientos_caja')->whereNotNull('id_venta')->min('id_venta'))
+            ->whereNotIn('id_venta', DB::table('movimientos_caja')->whereNotNull('id_venta')->select('id_venta'))
+            ->selectRaw('COUNT(*) as n, COALESCE(SUM(total),0) as total')->first();
+
+        $cuadre = DB::table('movimientos_caja as m')
+            ->join('ventas as v', 'v.id_venta', '=', 'm.id_venta')
+            ->where('v.estado', 'COMPLETADA')
+            ->selectRaw('COALESCE(SUM(m.monto),0) as mov, COALESCE(SUM(v.total),0) as ventas')->first();
+
+        $compras = DB::table('compras')->where('estado', 'APROBADA')->sum('total');
+
+        return [
+            'vacio' => false,
+            'superVentas' => $superVentas, 'superOtros' => $superOtros, 'superEgresos' => $superEgresos,
+            'superTotal' => $superTotal, 'superEfectivo' => $superEfectivo, 'superBanco' => $superBanco,
+            'listaEgresos' => $listaEgresos, 'listaOtros' => $listaOtros,
+            'desde' => Carbon::parse($movs->first()->creado_en),
+            'fondoInicial' => $fondoInicial,
+            'ventas' => $ventas, 'otrosIng' => $otrosIng, 'egresos' => $egresos,
+            'ventasEf' => $ventasEf, 'otrosEf' => $otrosEf, 'egresosEf' => $egresosEf,
+            'efectivoRegistrado' => $efectivoRegistrado,
+            'saltos' => $saltos, 'sumaSaltos' => $sumaSaltos,
+            'efectivoAhora' => $efectivoAhora,
+            'banco' => $banco,
+            'bancoVentas' => $ventas['TARJETA'] + $ventas['TRANSFERENCIA'],
+            'bancoOtros' => $otrosIng['TARJETA'] + $otrosIng['TRANSFERENCIA'],
+            'bancoEgresos' => $egresos['TARJETA'] + $egresos['TRANSFERENCIA'],
+            'total' => $efectivoAhora + $banco,
+            'dias' => $dias, 'diasTrabajados' => $diasTrabajados, 'diasSinCerrar' => $diasSinCerrar,
+            'turnos' => $turnos,
+            'cajasAbiertas' => $cajas->where('estado', 'ABIERTA')->count(),
+            'tipoCambio' => (float) $cajas->last()->tipo_cambio,
+            'ventasSinMov' => $ventasSinMov,
+            'cuadre' => $cuadre,
+            'comprasAprobadas' => (float) $compras,
+            'egresosPorCompra' => $egresosPorCompra,
+        ];
+    }
+
     public function ventasQuery(Carbon $desde, Carbon $hasta, ?string $estado, ?string $metodo, $cajero)
     {
         $q = DB::table('ventas as v')

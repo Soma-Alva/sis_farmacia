@@ -42,6 +42,14 @@
         </a>
     </div>
     <div class="col-md-4">
+        <a href="{{ route('reportes.acumulado') }}" class="gf-rep-card">
+            <div class="ic" style="background:#2F7A4B;"><i class="bi bi-safe2"></i></div>
+            <h5>Dinero acumulado</h5>
+            <p>Cuánto dinero debería haber en total desde la primera venta: efectivo, banco, día por día, y qué cuadra o no.</p>
+            <span><i class="bi bi-calculator"></i> Se calcula con los movimientos de caja</span>
+        </a>
+    </div>
+    <div class="col-md-4">
         <a href="{{ route('reportes.descuentos') }}" class="gf-rep-card">
             <div class="ic" style="background:#B4452F;"><i class="bi bi-tag"></i></div>
             <h5>Descuentos otorgados</h5>

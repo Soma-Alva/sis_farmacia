@@ -236,7 +236,18 @@ class DashboardController extends Controller
             ->select('m.tipo_movimiento', 'm.forma_pago', 'm.monto', 'm.descripcion', 'm.creado_en', 'u.nombre_completo as usuario')
             ->orderByDesc('m.creado_en')->limit(8)->get();
 
+        // Dinero acumulado esperado (efectivo + banco) desde la primera venta
+        $acumulado = null;
+        if ($esAdmin) {
+            try {
+                $acumulado = app(\App\Services\ReporteService::class)->acumuladoCaja();
+            } catch (\Throwable $e) {
+                $acumulado = null;
+            }
+        }
+
         return view('dashboard', compact(
+            'acumulado',
             'esAdmin', 'periodo', 'desde', 'hasta',
             'ventasHoy', 'ticketsHoy', 'ventasAyer',
             'ventasMes', 'ventasMesAnt', 'ticketPromedio', 'ticketsMes',
